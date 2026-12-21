@@ -1690,6 +1690,7 @@ function PortailEntrantTab() {
   const [rejecting, setRejecting]     = useState(null);
   const [filterStatut, setFilterStatut]     = useState('en_attente');
   const [filterProgramme, setFilterProgramme] = useState('all');
+  const [dashView, setDashView]       = useState(false); // toggle tableau de bord
 
   // Code d'accès management
   const [currentCode, setCurrentCode] = useState('');
@@ -1752,12 +1753,14 @@ function PortailEntrantTab() {
   const handleImport = async (sub) => {
     setImporting(sub.id);
     try {
-      // Hard duplicate check — block if notes already exist for this module/group/session
+      // Duplicate check — block only if notes already exist for same module/group/session/TYPE
+      // CC and EFM are distinct evaluation types — importing one must not block the other
       const existingEvals = await getDocs(query(
         collection(db, 'evaluations'),
         where('moduleId', '==', sub.moduleId),
         where('groupeId', '==', sub.groupeId),
         where('sessionAcademique', '==', sub.semestre),
+        where('type', '==', sub.type),
       ));
       let existingNoteCount = 0;
       for (const evDoc of existingEvals.docs) {
@@ -1768,7 +1771,7 @@ function PortailEntrantTab() {
         existingNoteCount += nSnap.size;
       }
       if (existingNoteCount > 0) {
-        toast.error(`⚠️ Des notes existent déjà pour ce module/groupe/session (${existingNoteCount} note(s)). Supprimez d'abord les notes existantes avant de réimporter.`);
+        toast.error(`⚠️ Des notes "${sub.type}" existent déjà pour ce module/groupe/session (${existingNoteCount} note(s)). Supprimez d'abord ces notes ou modifiez la saisie via son code de suivi.`);
         setImporting(null);
         return;
       }
@@ -1843,6 +1846,28 @@ function PortailEntrantTab() {
 
   const pending = submissions.filter(s => s.statut === 'en_attente').length;
 
+  // Tableau de bord : agrégation par groupe + module, colonnes CC / EFM / PARTICIPATION
+  const DASH_TYPES = [
+    { key: 'CC',            label: 'CC',          color: '#6366f1' },
+    { key: 'EFM',           label: 'EFM',         color: '#0891b2' },
+    { key: 'PARTICIPATION', label: 'Discipline',  color: '#059669' },
+  ];
+  const dashData = useMemo(() => {
+    // Build a map keyed by "groupeId|moduleId" → { groupeNom, moduleNom, types: { CC: statut, EFM: statut, ... } }
+    const map = new Map();
+    submissions.forEach(s => {
+      if (!s.groupeId || !s.moduleNom) return;
+      const key = `${s.groupeId}|${s.moduleNom}`;
+      if (!map.has(key)) map.set(key, { groupeNom: s.groupeNom || s.groupeId, moduleNom: s.moduleNom, programme: s.programmeLabel || '', types: {} });
+      const entry = map.get(key);
+      const type = s.type;
+      if (!entry.types[type] || s.statut === 'importé') {
+        entry.types[type] = s.statut; // importé > en_attente > rejeté
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => (a.groupeNom + a.moduleNom).localeCompare(b.groupeNom + b.moduleNom));
+  }, [submissions]);
+
   return (
     <div className="space-y-4">
       {/* Header */}
@@ -1856,8 +1881,15 @@ function PortailEntrantTab() {
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          {/* View toggle */}
+          <button
+            onClick={() => setDashView(v => !v)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${dashView ? 'bg-[#005989] text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+          >
+            📊 Tableau de bord
+          </button>
           {/* Filter chips */}
-          {[
+          {!dashView && [
             { key: 'en_attente', label: `En attente (${submissions.filter(s => s.statut === 'en_attente').length})` },
             { key: 'importé',    label: `Importés (${submissions.filter(s => s.statut === 'importé').length})` },
             { key: 'rejeté',     label: `Rejetés (${submissions.filter(s => s.statut === 'rejeté').length})` },
@@ -1881,7 +1913,118 @@ function PortailEntrantTab() {
         </div>
       </div>
 
-      {/* Programme filter */}
+      {/* ── TABLEAU DE BORD SUIVI ─────────────────────── */}
+      {dashView && (
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+          <div className="px-5 py-4 bg-gradient-to-r from-[#005989] to-[#0072b1] flex items-center gap-3">
+            <span className="text-xl">📊</span>
+            <div>
+              <p className="font-bold text-white text-sm">Suivi des notes par module</p>
+              <p className="text-xs text-white/70">Visibilité CC · EFM · Discipline reçus et manquants</p>
+            </div>
+            <div className="ml-auto flex gap-3 text-xs font-semibold text-white/80">
+              <span>🟢 Importé</span>
+              <span>🟡 En attente</span>
+              <span>🔴 Rejeté</span>
+              <span>⬜ Manquant</span>
+            </div>
+          </div>
+          {dashData.length === 0 ? (
+            <div className="text-center py-10 text-slate-400 text-sm">Aucune donnée disponible</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200">
+                    <th className="px-4 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wide">Groupe</th>
+                    <th className="px-4 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wide">Module</th>
+                    {DASH_TYPES.map(t => (
+                      <th key={t.key} className="px-4 py-3 text-center text-xs font-bold uppercase tracking-wide whitespace-nowrap" style={{ color: t.color }}>
+                        {t.label}
+                      </th>
+                    ))}
+                    <th className="px-4 py-3 text-center text-xs font-bold text-slate-500 uppercase tracking-wide">Autres</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dashData.map((row, i) => {
+                    const otherTypes = Object.keys(row.types).filter(k => !DASH_TYPES.map(t => t.key).includes(k));
+                    return (
+                      <tr key={i} className="border-t border-slate-100 hover:bg-slate-50 transition-colors">
+                        <td className="px-4 py-3">
+                          <span className="font-semibold text-[#005989] text-xs px-2 py-0.5 rounded-full bg-[#e8f4fb]">{row.groupeNom}</span>
+                          {row.programme && <span className="ml-1 text-[10px] text-slate-400">{row.programme}</span>}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-slate-700 max-w-[220px]">
+                          <span className="line-clamp-1 font-medium">{row.moduleNom}</span>
+                        </td>
+                        {DASH_TYPES.map(t => {
+                          const statut = row.types[t.key];
+                          return (
+                            <td key={t.key} className="px-4 py-3 text-center">
+                              {statut === 'importé'
+                                ? <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 text-sm font-bold" title="Importé">✓</span>
+                                : statut === 'en_attente'
+                                  ? <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-100 text-amber-600 text-sm font-bold" title="En attente de validation">⏳</span>
+                                  : statut === 'rejeté'
+                                    ? <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-red-100 text-red-500 text-sm font-bold" title="Rejeté">✗</span>
+                                    : <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-slate-100 text-slate-300 text-sm" title="Non reçu">—</span>
+                              }
+                            </td>
+                          );
+                        })}
+                        <td className="px-4 py-3 text-center">
+                          {otherTypes.length > 0 ? (
+                            <div className="flex flex-wrap gap-1 justify-center">
+                              {otherTypes.map(k => {
+                                const statut = row.types[k];
+                                const color = statut === 'importé' ? 'bg-emerald-100 text-emerald-700' : statut === 'en_attente' ? 'bg-amber-100 text-amber-600' : 'bg-red-100 text-red-500';
+                                return (
+                                  <span key={k} className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${color}`}>{k}</span>
+                                );
+                              })}
+                            </div>
+                          ) : <span className="text-slate-300 text-xs">—</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {/* Summary footer */}
+          {dashData.length > 0 && (() => {
+            const total = dashData.length;
+            const counts = {};
+            DASH_TYPES.forEach(t => {
+              counts[t.key] = { importé: 0, en_attente: 0, rejeté: 0, manquant: 0 };
+              dashData.forEach(row => {
+                const s = row.types[t.key];
+                if (s === 'importé') counts[t.key].importé++;
+                else if (s === 'en_attente') counts[t.key].en_attente++;
+                else if (s === 'rejeté') counts[t.key].rejeté++;
+                else counts[t.key].manquant++;
+              });
+            });
+            return (
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex gap-6 flex-wrap text-xs">
+                <span className="font-bold text-slate-500">{total} modules suivis</span>
+                {DASH_TYPES.map(t => (
+                  <span key={t.key} style={{ color: t.color }} className="font-semibold">
+                    {t.label}: <span className="text-emerald-600">{counts[t.key].importé}✓</span>
+                    {counts[t.key].en_attente > 0 && <span className="text-amber-600"> · {counts[t.key].en_attente}⏳</span>}
+                    {counts[t.key].manquant > 0 && <span className="text-slate-400"> · {counts[t.key].manquant} manquants</span>}
+                  </span>
+                ))}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* Programme filter — hidden in dashboard view */}
+      {!dashView && (
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-xs font-semibold text-slate-400 uppercase tracking-wide">Programme :</span>
         <button
@@ -1900,6 +2043,7 @@ function PortailEntrantTab() {
           </button>
         ))}
       </div>
+      )}
 
       {/* Lien portail + Code d'accès */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1965,15 +2109,15 @@ function PortailEntrantTab() {
       )}
 
       {/* Empty */}
-      {!loading && filtered.length === 0 && (
+      {!dashView && !loading && filtered.length === 0 && (
         <div className="text-center py-16 text-slate-400">
           <p className="text-4xl mb-3">📭</p>
           <p className="font-semibold">Aucune soumission {filterStatut !== 'all' ? `"${filterStatut}"` : ''}</p>
         </div>
       )}
 
-      {/* Cards */}
-      {!loading && filtered.map(sub => {
+      {/* Cards — hidden in dashboard view */}
+      {!dashView && !loading && filtered.map(sub => {
         const st = STATUT_STYLE[sub.statut] || STATUT_STYLE.en_attente;
         const isOpen = expanded === sub.id;
         const noteCount = (sub.notes || []).filter(n => !n.absent && n.note !== null && n.note !== undefined).length;
