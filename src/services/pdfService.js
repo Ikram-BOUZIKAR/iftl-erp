@@ -202,9 +202,9 @@ function drawDocHeader(doc, title, subtitle) {
   doc.setTextColor(...BRAND.blue);
   doc.text(INSTITUTE_FULL_FR, rx, 13, { align: 'right' });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setTextColor(...BRAND.darkBlue);
-  doc.text(INSTITUTE_ARABIC, rx, 22, { align: 'right' });
+  doc.text('Institut Spécialisé de Technologie Appliquée Logistique', rx, 22, { align: 'right' });
 
   // Blue separator line
   doc.setDrawColor(...BRAND.blue);
