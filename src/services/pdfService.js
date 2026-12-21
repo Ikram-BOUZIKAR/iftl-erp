@@ -687,7 +687,7 @@ export function generateBulletin(student, groupeNom, bulletin, anneeAcad = '2025
   const today = format(new Date(), 'dd MMMM yyyy', { locale: fr });
 
   // ── Header ──
-  let y = drawIftlHeader(doc, 'BULLETIN DE NOTES', `Année académique : ${anneeAcad}`);
+  let y = drawDocHeader(doc, 'BULLETIN DE NOTES', `Année académique : ${anneeAcad}`);
   y += 3;
 
   // ── Student info box ──
@@ -791,7 +791,6 @@ export function generateBulletin(student, groupeNom, bulletin, anneeAcad = '2025
   // ── Moyenne générale & appreciation ──
   y = sectionTitle(doc, 'Résultat général', y);
 
-  const w = doc.internal.pageSize.getWidth();
   const appText = appreciation(moyenneGen);
   const appColor = moyenneGen === null ? BRAND.grey
     : moyenneGen >= 10 ? [0, 120, 60]
@@ -820,27 +819,13 @@ export function generateBulletin(student, groupeNom, bulletin, anneeAcad = '2025
 
   y = doc.lastAutoTable.finalY + 10;
 
-  // ── Date & signature zone ──
+  // ── Date ──
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...BRAND.grey);
   doc.text(`Édité le ${today}`, 14, y);
 
-  // Signature box right
-  const sigX = w - 14 - 70;
-  doc.setDrawColor(...BRAND.blue);
-  doc.setLineWidth(0.3);
-  doc.rect(sigX, y - 4, 70, 22);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(...BRAND.darkBlue);
-  doc.text('Signature & Cachet', sigX + 35, y + 2, { align: 'center' });
-  doc.setFont('helvetica', 'italic');
-  doc.setFontSize(7);
-  doc.setTextColor(...BRAND.grey);
-  doc.text('Direction pédagogique', sigX + 35, y + 8, { align: 'center' });
-
-  drawFooter(doc);
+  drawReleveSignatureFooter(doc);
 
   const nom = (student.nom || 'apprenant').toLowerCase().replace(/\s+/g, '_');
   const annee = anneeAcad.replace(/[^0-9]/g, '-');
