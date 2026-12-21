@@ -1612,11 +1612,20 @@ export function generateReleve1A(student, info, modules, summary = {}, branding 
     String(m.coeff || 1),
   ]);
 
-  // Average row
+  // Average + Mention + Décision rows (matching Word template)
   rows.push([
     { content: 'Moyenne Générale Annuelle', colSpan: 2, styles: { fontStyle: 'bold', fillColor: BRAND.blue, textColor: BRAND.white } },
     { content: moy !== null ? moy.toFixed(2) : '—', styles: { fontStyle: 'bold', fillColor: BRAND.blue, textColor: BRAND.white, halign: 'center' } },
     { content: '', styles: { fillColor: BRAND.blue } },
+  ]);
+  rows.push([
+    { content: 'Mention', colSpan: 2, styles: { fontStyle: 'bold' } },
+    { content: men, colSpan: 2, styles: { fontStyle: 'bold', halign: 'center', textColor: BRAND.darkBlue } },
+  ]);
+  const decColor = decision.startsWith('ADMIS') ? [0, 130, 60] : [180, 0, 0];
+  rows.push([
+    { content: 'Décision', colSpan: 2, styles: { fontStyle: 'bold' } },
+    { content: decision, colSpan: 2, styles: { fontStyle: 'bold', halign: 'center', textColor: decColor } },
   ]);
 
   autoTable(doc, {
@@ -1634,7 +1643,8 @@ export function generateReleve1A(student, info, modules, summary = {}, branding 
       3: { cellWidth: 18, halign: 'center' },
     },
     didParseCell: (data) => {
-      if (data.row.index === rows.length - 1 && data.section === 'body') {
+      const lastModule = rows.length - 3;
+      if (data.row.index === lastModule && data.section === 'body') {
         data.cell.styles.fillColor = BRAND.blue;
         data.cell.styles.textColor = BRAND.white;
         data.cell.styles.fontStyle = 'bold';
@@ -1642,38 +1652,7 @@ export function generateReleve1A(student, info, modules, summary = {}, branding 
     },
   });
 
-  y = doc.lastAutoTable.finalY + 8;
-
-  // ── Mention & Décision ──
-  const boxW = (w - 28 - 6) / 2;
-  ['Mention', 'Décision'].forEach((label, i) => {
-    const val = i === 0 ? men : decision;
-    const color = i === 1 ? (val.startsWith('ADMIS') ? [0, 130, 60] : [180, 0, 0]) : BRAND.darkBlue;
-    const x = 14 + i * (boxW + 6);
-    doc.setFillColor(248, 250, 253);
-    doc.setDrawColor(...BRAND.blue);
-    doc.setLineWidth(0.3);
-    doc.roundedRect(x, y, boxW, 10, 1, 1, 'FD');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.setTextColor(...BRAND.grey);
-    doc.text(label + ' :', x + 4, y + 4.5);
-    doc.setFontSize(9);
-    doc.setTextColor(...color);
-    doc.text(val, x + boxW / 2, y + 7.5, { align: 'center' });
-  });
-  y += 16;
-
-  // ── Signature ──
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(...BRAND.grey);
-  doc.text('Signature de la direction :', w - 14 - 60, y);
-  doc.setDrawColor(...BRAND.blue);
-  doc.setLineWidth(0.2);
-  doc.line(w - 14 - 60, y + 18, w - 14, y + 18);
-
-  drawFooter(doc);
+  drawReleveSignatureFooter(doc);
   const fname = `Releve_${student.codeApprenant || student.nom}_${annee.replace(/\//g, '-')}.pdf`;
   doc.save(fname);
 }
@@ -1754,12 +1733,25 @@ export function generateReleve2A(student, info, modules, summary2A = {}, brandin
     },
   });
 
-  y = doc.lastAutoTable.finalY + 8;
+  y = doc.lastAutoTable.finalY + 6;
 
-  // ── Weighted average table ──
+  // ── Bottom section: pondération (left) + résultat (right) — matching Word template ──
   const moy1A     = summary2A.moy1A   ?? null;
   const moyStage  = summary2A.moyStage ?? null;
   const moyEFF    = summary2A.moyEFF   ?? null;
+
+  const moyPass = (moy2A !== null && moy1A !== null && moyStage !== null && moyEFF !== null)
+    ? moy2A * 0.3 + Number(moy1A) * 0.2 + Number(moyStage) * 0.3 + Number(moyEFF) * 0.2
+    : null;
+
+  const men = mention(moyPass);
+  const decision = moyPass !== null ? (moyPass >= 10 ? 'ADMIS(E)' : 'NON ADMIS(E)') : '—';
+
+  // Left: pondération table (width ~96mm)
+  const leftW = 96;
+  const gap = 4;
+  const rightX = 14 + leftW + gap;
+  const rightW = w - rightX - 14;
 
   const wRows = [
     ['Moyenne Générale de la 2ème année', '30 %', moy2A !== null ? moy2A.toFixed(2) : '—'],
@@ -1768,65 +1760,49 @@ export function generateReleve2A(student, info, modules, summary2A = {}, brandin
     ['Examen de Fin de Formation', '20 %', moyEFF !== null ? Number(moyEFF).toFixed(2) : '—'],
   ];
 
-  const moyPass = (moy2A !== null && moy1A !== null && moyStage !== null && moyEFF !== null)
-    ? moy2A * 0.3 + Number(moy1A) * 0.2 + Number(moyStage) * 0.3 + Number(moyEFF) * 0.2
-    : null;
-
-  wRows.push([
-    { content: 'NOTE GÉNÉRALE DE RÉUSSITE', styles: { fontStyle: 'bold', fillColor: BRAND.blue, textColor: BRAND.white } },
-    { content: '', styles: { fillColor: BRAND.blue } },
-    { content: moyPass !== null ? moyPass.toFixed(2) : '—', styles: { fontStyle: 'bold', fillColor: BRAND.blue, textColor: BRAND.white, halign: 'center' } },
-  ]);
-
   autoTable(doc, {
     startY: y,
-    margin: { left: 14, right: 14 },
-    head: [['Composante', 'Pondération', 'Moyenne (/20)']],
+    margin: { left: 14, right: w - 14 - leftW },
+    head: [['Composante', '%', 'Note']],
     body: wRows,
-    styles: { fontSize: 8, cellPadding: 2.5 },
-    headStyles: { fillColor: [0, 58, 90], textColor: BRAND.white, fontStyle: 'bold', fontSize: 8 },
+    styles: { fontSize: 7.5, cellPadding: 2 },
+    headStyles: { fillColor: BRAND.darkBlue, textColor: BRAND.white, fontStyle: 'bold', fontSize: 7.5 },
     alternateRowStyles: { fillColor: [248, 250, 253] },
     columnStyles: {
       0: { cellWidth: 'auto' },
-      1: { cellWidth: 28, halign: 'center' },
-      2: { cellWidth: 32, halign: 'center' },
+      1: { cellWidth: 16, halign: 'center' },
+      2: { cellWidth: 18, halign: 'center' },
     },
   });
+  const leftFinalY = doc.lastAutoTable.finalY;
 
-  y = doc.lastAutoTable.finalY + 8;
+  // Right: résultat box (NOTE GÉNÉRALE DE RÉUSSITE, Mention, Décision)
+  const decColor2A = decision.startsWith('ADMIS') ? [0, 130, 60] : decision === '—' ? BRAND.grey : [180, 0, 0];
+  const rRows = [
+    [
+      { content: 'NOTE GÉNÉRALE DE RÉUSSITE', styles: { fontStyle: 'bold', fillColor: BRAND.blue, textColor: BRAND.white } },
+      { content: moyPass !== null ? moyPass.toFixed(2) : '—', styles: { fontStyle: 'bold', fillColor: BRAND.blue, textColor: BRAND.white, halign: 'center' } },
+    ],
+    ['Mention', { content: men, styles: { fontStyle: 'bold', halign: 'center', textColor: BRAND.darkBlue } }],
+    ['Décision', { content: decision, styles: { fontStyle: 'bold', halign: 'center', textColor: decColor2A } }],
+  ];
 
-  // ── Mention & Décision ──
-  const men = mention(moyPass);
-  const decision = moyPass !== null ? (moyPass >= 10 ? 'ADMIS(E)' : 'NON ADMIS(E)') : '—';
-  const boxW = (w - 28 - 6) / 2;
-  ['Mention', 'Décision'].forEach((label, i) => {
-    const val = i === 0 ? men : decision;
-    const color = i === 1 ? (val.startsWith('ADMIS') ? [0, 130, 60] : val === '—' ? BRAND.grey : [180, 0, 0]) : BRAND.darkBlue;
-    const x = 14 + i * (boxW + 6);
-    doc.setFillColor(248, 250, 253);
-    doc.setDrawColor(...BRAND.blue);
-    doc.setLineWidth(0.3);
-    doc.roundedRect(x, y, boxW, 10, 1, 1, 'FD');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.setTextColor(...BRAND.grey);
-    doc.text(label + ' :', x + 4, y + 4.5);
-    doc.setFontSize(9);
-    doc.setTextColor(...color);
-    doc.text(val, x + boxW / 2, y + 7.5, { align: 'center' });
+  autoTable(doc, {
+    startY: y,
+    margin: { left: rightX, right: 14 },
+    body: rRows,
+    styles: { fontSize: 8, cellPadding: 2.5 },
+    alternateRowStyles: { fillColor: [248, 250, 253] },
+    columnStyles: {
+      0: { cellWidth: 'auto', fontStyle: 'bold' },
+      1: { cellWidth: 26, halign: 'center' },
+    },
   });
-  y += 16;
+  const rightFinalY = doc.lastAutoTable.finalY;
 
-  // ── Signature ──
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(...BRAND.grey);
-  doc.text('Signature de la direction :', w - 14 - 60, y);
-  doc.setDrawColor(...BRAND.blue);
-  doc.setLineWidth(0.2);
-  doc.line(w - 14 - 60, y + 18, w - 14, y + 18);
+  y = Math.max(leftFinalY, rightFinalY) + 6;
 
-  drawFooter(doc);
+  drawReleveSignatureFooter(doc);
   const fname = `Releve2A_${student.codeApprenant || student.nom}_${annee.replace(/\//g, '-')}.pdf`;
   doc.save(fname);
 }
