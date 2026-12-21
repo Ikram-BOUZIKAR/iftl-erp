@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import IFTL_LOGO from '../assets/iftlLogo.js';
+import IFTL_LETTERHEAD_B64 from '../assets/iftlLetterhead.js';
 import { formatCurrency } from '../utils/currency';
 
 const INSTITUTE_NAME     = import.meta.env.VITE_DEFAULT_INSTITUTE_NAME || 'IFTL';
@@ -82,6 +83,45 @@ const MODE_LABELS = {
   cmi: 'CMI / TPE',
 };
 
+// ─── Official IFTL letterhead (entête VF 2025-2026) ───────────────────────────
+// Places the full-page letterhead as background, then returns the Y coordinate
+// where document content should start (below the IFTL logo band).
+// Content area: y ∈ [LETTERHEAD_CONTENT_Y, 272], left margin = 18mm, right = 192mm.
+const LETTERHEAD_CONTENT_Y = 76; // mm — just below IFTL logo band
+const LETTERHEAD_FOOTER_Y  = 272; // mm — above the red footer line
+
+function applyLetterhead(doc) {
+  const pageCount = doc.getNumberOfPages();
+  for (let i = 1; i <= pageCount; i++) {
+    doc.setPage(i);
+    if (!IS_DEMO) {
+      doc.addImage(IFTL_LETTERHEAD_B64, 'JPEG', 0, 0, 210, 297);
+    } else {
+      // Demo fallback: simple header band
+      doc.setFillColor(...BRAND.blue);
+      doc.rect(0, 0, 210, 30, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(255, 255, 255);
+      doc.text('IFTL — Document officiel', 105, 18, { align: 'center' });
+    }
+  }
+}
+
+// Apply letterhead to current page only (called right after addPage or at doc start)
+function applyLetterheadCurrentPage(doc) {
+  if (!IS_DEMO) {
+    doc.addImage(IFTL_LETTERHEAD_B64, 'JPEG', 0, 0, 210, 297);
+  } else {
+    doc.setFillColor(...BRAND.blue);
+    doc.rect(0, 0, 210, 30, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(255, 255, 255);
+    doc.text('IFTL — Document officiel', 105, 18, { align: 'center' });
+  }
+}
+
 // ─── Shared helpers ────────────────────────────────────────────────────────────
 
 function drawPageBorder(doc) {
@@ -140,54 +180,32 @@ function drawIftlHeader(doc, title, subtitle) {
   return 38;
 }
 
-// DOCX-style header: logo left (no background), FR+AR name right, blue separator, titled box
+// Official IFTL letterhead header for relevés and attestations.
+// Places the full-page letterhead background, then draws a document title box below the logo band.
 function drawDocHeader(doc, title, subtitle) {
   const w = doc.internal.pageSize.getWidth();
 
-  // Logo top-left — no colored background
-  if (!IS_DEMO) {
-    doc.addImage(IFTL_LOGO, 'PNG', 10, 4, 40, 26);
-  } else {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(...BRAND.blue);
-    doc.text(INSTITUTE_SHORT, 30, 18, { align: 'center' });
-  }
+  // Apply official letterhead as page background
+  applyLetterheadCurrentPage(doc);
 
-  // Institute names right side
-  const rx = w - 12;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(...BRAND.blue);
-  doc.text(INSTITUTE_FULL_FR, rx, 13, { align: 'right' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(...BRAND.darkBlue);
-  doc.text(INSTITUTE_ARABIC, rx, 22, { align: 'right' });
-
-  // Blue separator line
-  doc.setDrawColor(...BRAND.blue);
-  doc.setLineWidth(0.8);
-  doc.line(10, 33, w - 10, 33);
-
-  // Document title — bordered box
+  // Document title box — positioned below IFTL logo band (~74mm)
+  const titleY = LETTERHEAD_CONTENT_Y - 10; // 66mm
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(...BRAND.blue);
   doc.setLineWidth(0.8);
-  doc.roundedRect(14, 37, w - 28, 12, 1, 1, 'FD');
+  doc.roundedRect(18, titleY, w - 36, 12, 1, 1, 'FD');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(...BRAND.blue);
-  doc.text(title, w / 2, 45, { align: 'center' });
+  doc.text(title, w / 2, titleY + 8, { align: 'center' });
 
-  // Subtitle (annee + niveau info)
-  let yEnd = 53;
+  let yEnd = LETTERHEAD_CONTENT_Y + 2;
   if (subtitle) {
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8);
     doc.setTextColor(...BRAND.grey);
-    doc.text(subtitle, w / 2, 53, { align: 'center' });
-    yEnd = 59;
+    doc.text(subtitle, w / 2, yEnd, { align: 'center' });
+    yEnd += 7;
   }
 
   doc.setTextColor(...BRAND.black);
@@ -219,6 +237,19 @@ function drawFooter(doc) {
     doc.setFont('helvetica', 'normal');
     doc.text(`Page ${i} / ${pageCount}`, w - 14, h - 4, { align: 'right' });
   }
+}
+
+// Footer for documents using the official IFTL letterhead.
+// The letterhead already has the SGEFL address footer — do NOT redraw it.
+// Just adds "Direction Générale  •  Direction Pédagogique" above the letterhead footer.
+function drawReleveSignatureFooter(doc) {
+  const w = doc.internal.pageSize.getWidth();
+  const y = LETTERHEAD_FOOTER_Y - 4; // 268mm — above red footer line
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...BRAND.grey);
+  doc.text('Direction Générale', 28, y, { align: 'center' });
+  doc.text('Direction Pédagogique', w - 28, y, { align: 'center' });
 }
 
 function infoBox(doc, fields, startY, leftMargin = 14, rightMargin = 14) {
@@ -1620,7 +1651,7 @@ export function generateReleve1A(student, info, modules, summary = {}, branding 
   doc.setLineWidth(0.2);
   doc.line(w - 14 - 60, y + 18, w - 14, y + 18);
 
-  drawFooter(doc);
+  drawReleveSignatureFooter(doc);
   const fname = `Releve_${student.codeApprenant || student.nom}_${annee.replace(/\//g, '-')}.pdf`;
   doc.save(fname);
 }
@@ -1773,7 +1804,7 @@ export function generateReleve2A(student, info, modules, summary2A = {}, brandin
   doc.setLineWidth(0.2);
   doc.line(w - 14 - 60, y + 18, w - 14, y + 18);
 
-  drawFooter(doc);
+  drawReleveSignatureFooter(doc);
   const fname = `Releve2A_${student.codeApprenant || student.nom}_${annee.replace(/\//g, '-')}.pdf`;
   doc.save(fname);
 }
@@ -1905,7 +1936,7 @@ export function generateReleveFormationSup(student, info, modules, summary = {},
   doc.line(14, y + 18, 14 + sigW, y + 18);
   doc.line(w - 14 - sigW, y + 18, w - 14, y + 18);
 
-  drawFooter(doc);
+  drawReleveSignatureFooter(doc);
   const fname = `Releve_FS_${student.codeApprenant || student.nom}_${annee.replace(/\//g, '-')}.pdf`;
   doc.save(fname);
 }
@@ -2023,7 +2054,6 @@ export function generateAttestationSoutenance(student, opts = {}, branding = nul
   // ── Signature ──
   drawSignatureBlock(doc, y, dateFait);
 
-  drawFooter(doc);
   const safe = nomPrenom.replace(/\s+/g, '_');
   doc.save(`Attestation_Soutenance_${safe}.pdf`);
 }
@@ -2145,7 +2175,6 @@ export function generateAttestationReussite(student, opts = {}, branding = null)
   // ── Signature ──
   drawSignatureBlock(doc, y, dateFait);
 
-  drawFooter(doc);
   const safe = nomPrenom.replace(/\s+/g, '_');
   doc.save(`Attestation_Reussite_${safe}.pdf`);
 }
@@ -2155,42 +2184,24 @@ export function generateAttestationReussite(student, opts = {}, branding = null)
 function drawIftlHeaderAttestation(doc, docTitle) {
   const w = doc.internal.pageSize.getWidth();
 
-  // Violet header band
-  doc.setFillColor(...BRAND.blue);
-  doc.rect(0, 0, w, 42, 'F');
+  // Apply official letterhead as page background
+  applyLetterheadCurrentPage(doc);
 
-  // Diagonal accent strip
-  doc.setFillColor(44, 32, 133);
-  doc.triangle(w - 60, 0, w, 0, w, 42, 'F');
-
-  // Coral accent bar
-  doc.setFillColor(...BRAND.coral);
-  doc.rect(0, 42, w, 3.5, 'F');
-
-  // White logo box
-  doc.setFillColor(255, 255, 255);
-  doc.roundedRect(10, 4, 48, 34, 2, 2, 'F');
-  if (!IS_DEMO) {
-    doc.addImage(IFTL_LOGO, 'PNG', 11, 5, 46, 30);
-  } else {
-    doc.setTextColor(...BRAND.blue);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    INSTITUTE_NAME.split(/\s+/).forEach((word, i) => doc.text(word, 34, 14 + i * 7, { align: 'center' }));
-    doc.setTextColor(...BRAND.white);
-  }
-
-  // Document type – right side
+  // Document title centered below IFTL logo band
+  const titleY = LETTERHEAD_CONTENT_Y;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(...BRAND.white);
-  doc.text(docTitle, w - 14, 22, { align: 'right' });
+  doc.setFontSize(14);
+  doc.setTextColor(...BRAND.blue);
+  doc.text(docTitle, w / 2, titleY, { align: 'center' });
 
-  // Teal accent dot
-  doc.setFillColor(...BRAND.teal);
-  doc.circle(67, 21, 1.8, 'F');
+  // Blue underline
+  doc.setDrawColor(...BRAND.blue);
+  doc.setLineWidth(0.5);
+  const tw = doc.getTextWidth(docTitle);
+  doc.line(w / 2 - tw / 2, titleY + 1.5, w / 2 + tw / 2, titleY + 1.5);
 
-  return 54;
+  doc.setTextColor(...BRAND.black);
+  return titleY + 10;
 }
 
 function drawInfoBoxSimple(doc, fields, startY) {
