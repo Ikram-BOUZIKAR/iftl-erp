@@ -185,27 +185,49 @@ function drawIftlHeader(doc, title, subtitle) {
 function drawDocHeader(doc, title, subtitle) {
   const w = doc.internal.pageSize.getWidth();
 
-  // Apply official letterhead as page background
-  applyLetterheadCurrentPage(doc);
+  // Logo top-left — no colored background
+  if (!IS_DEMO) {
+    doc.addImage(IFTL_LOGO, 'PNG', 10, 4, 40, 26);
+  } else {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(...BRAND.blue);
+    doc.text(INSTITUTE_SHORT, 30, 18, { align: 'center' });
+  }
 
-  // Document title box — positioned below IFTL logo band (~74mm)
-  const titleY = LETTERHEAD_CONTENT_Y - 10; // 66mm
+  // Institute names right side
+  const rx = w - 12;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(...BRAND.blue);
+  doc.text(INSTITUTE_FULL_FR, rx, 13, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(...BRAND.darkBlue);
+  doc.text(INSTITUTE_ARABIC, rx, 22, { align: 'right' });
+
+  // Blue separator line
+  doc.setDrawColor(...BRAND.blue);
+  doc.setLineWidth(0.8);
+  doc.line(10, 33, w - 10, 33);
+
+  // Document title — bordered box
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(...BRAND.blue);
   doc.setLineWidth(0.8);
-  doc.roundedRect(18, titleY, w - 36, 12, 1, 1, 'FD');
+  doc.roundedRect(14, 37, w - 28, 12, 1, 1, 'FD');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(...BRAND.blue);
-  doc.text(title, w / 2, titleY + 8, { align: 'center' });
+  doc.text(title, w / 2, 45, { align: 'center' });
 
-  let yEnd = LETTERHEAD_CONTENT_Y + 2;
+  let yEnd = 53;
   if (subtitle) {
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
+    doc.setFontSize(8.5);
     doc.setTextColor(...BRAND.grey);
-    doc.text(subtitle, w / 2, yEnd, { align: 'center' });
-    yEnd += 7;
+    doc.text(subtitle, w / 2, 53, { align: 'center' });
+    yEnd = 59;
   }
 
   doc.setTextColor(...BRAND.black);
@@ -1651,7 +1673,7 @@ export function generateReleve1A(student, info, modules, summary = {}, branding 
   doc.setLineWidth(0.2);
   doc.line(w - 14 - 60, y + 18, w - 14, y + 18);
 
-  drawReleveSignatureFooter(doc);
+  drawFooter(doc);
   const fname = `Releve_${student.codeApprenant || student.nom}_${annee.replace(/\//g, '-')}.pdf`;
   doc.save(fname);
 }
@@ -1804,7 +1826,7 @@ export function generateReleve2A(student, info, modules, summary2A = {}, brandin
   doc.setLineWidth(0.2);
   doc.line(w - 14 - 60, y + 18, w - 14, y + 18);
 
-  drawReleveSignatureFooter(doc);
+  drawFooter(doc);
   const fname = `Releve2A_${student.codeApprenant || student.nom}_${annee.replace(/\//g, '-')}.pdf`;
   doc.save(fname);
 }
@@ -1936,7 +1958,7 @@ export function generateReleveFormationSup(student, info, modules, summary = {},
   doc.line(14, y + 18, 14 + sigW, y + 18);
   doc.line(w - 14 - sigW, y + 18, w - 14, y + 18);
 
-  drawReleveSignatureFooter(doc);
+  drawFooter(doc);
   const fname = `Releve_FS_${student.codeApprenant || student.nom}_${annee.replace(/\//g, '-')}.pdf`;
   doc.save(fname);
 }
