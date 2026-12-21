@@ -23,14 +23,12 @@ import { useBranding } from '../../contexts/BrandingContext';
 import { useTranslation } from 'react-i18next';
 import {
   calculerNouvelleFormule,
+  NEW_TYPE_SET,
   getMention,
   calculerMoyennePassage,
   getDecisionPassage,
 } from '../../utils/notesUtils';
 import NotesImportTab from './NotesImportTab';
-
-// Types d'évaluation "nouvelle formule" (EFM×0.6 + CC×0.4)
-const NEW_TYPE_SET = new Set(['CC', 'EFM', 'PARTICIPATION', 'TD', 'SOUTENANCE', 'RATTRAPAGE', 'EFF']);
 
 // ── Helpers: group deduplication (hyphen vs en-dash) ─────────────────────────
 function normalizeDash(str) {
