@@ -803,16 +803,17 @@ function BulletinsTab({ evaluations, modules, groupes }) {
           });
         }
 
-        // Compute moyennes
+        // Compute moyennes using official formula (EFM×0.6 + CC×0.4)
         const result = Object.entries(byModule).map(([key, data]) => {
-          const validNotes = data.notes.filter(n => !n.absent && n.note !== null);
-          let moyenne = null;
-          if (validNotes.length > 0) {
-            const totalCoeff = validNotes.reduce((sum, n) => sum + n.evalCoeff, 0);
-            if (totalCoeff > 0) {
-              moyenne = validNotes.reduce((sum, n) => sum + ((n.note / n.bareme) * 20) * n.evalCoeff, 0) / totalCoeff;
-            }
+          const notesParType = {};
+          for (const n of data.notes) {
+            if (n.absent || n.note === null || n.note === undefined) continue;
+            const type = n.evalType || 'CC';
+            const note20 = (n.note / (n.bareme || 20)) * 20;
+            if (!notesParType[type]) notesParType[type] = [];
+            notesParType[type].push(note20);
           }
+          const { moyenne } = calculerNouvelleFormule(notesParType);
           return { ...data, moduleKey: key, moyenne };
         });
 
