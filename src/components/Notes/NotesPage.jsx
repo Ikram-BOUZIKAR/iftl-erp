@@ -29,6 +29,9 @@ import {
 } from '../../utils/notesUtils';
 import NotesImportTab from './NotesImportTab';
 
+// Types d'évaluation "nouvelle formule" (EFM×0.6 + CC×0.4)
+const NEW_TYPE_SET = new Set(['CC', 'EFM', 'PARTICIPATION', 'TD', 'SOUTENANCE', 'RATTRAPAGE', 'EFF']);
+
 // ── Helpers: group deduplication (hyphen vs en-dash) ─────────────────────────
 function normalizeDash(str) {
   return (str || '').replace(/[–—]/g, '-').trim().toLowerCase();
@@ -1054,13 +1057,28 @@ function PvTab({ evaluations, modules, groupes }) {
             });
           });
         }
-        // Compute moyennes per module per student
+        // Compute moyennes per module per student using correct formula:
+        // If new-type evaluations (CC/EFM/PARTICIPATION…) → EFM×0.6 + mean(CC,PARTICIPATION,TD,SOUTENANCE)×0.4
+        // Otherwise (legacy controle/examen_session) → coefficient-weighted average
         for (const sid of Object.keys(notesMap)) {
           for (const mid of Object.keys(notesMap[sid])) {
             const mdata = notesMap[sid][mid];
             const valid = mdata.notes.filter(n => !n.absent && n.note !== null);
-            const tc = valid.reduce((s, n) => s + n.coeff, 0);
-            mdata.moyenne = tc > 0 ? valid.reduce((s, n) => s + (n.note / n.bareme) * 20 * n.coeff, 0) / tc : null;
+            const hasNewType = valid.some(n => NEW_TYPE_SET.has(n.type));
+            if (hasNewType) {
+              // Group by type, convert to /20
+              const notesParType = {};
+              valid.forEach(n => {
+                const t = n.type || 'CC';
+                const v = (n.note / (n.bareme ?? 20)) * 20;
+                if (!notesParType[t]) notesParType[t] = [];
+                notesParType[t].push(v);
+              });
+              mdata.moyenne = calculerNouvelleFormule(notesParType).moyenne;
+            } else {
+              const tc = valid.reduce((s, n) => s + n.coeff, 0);
+              mdata.moyenne = tc > 0 ? valid.reduce((s, n) => s + (n.note / (n.bareme ?? 20)) * 20 * n.coeff, 0) / tc : null;
+            }
           }
         }
         setNotesByStudent(notesMap);
