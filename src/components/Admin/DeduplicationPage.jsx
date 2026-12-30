@@ -83,6 +83,7 @@ export default function DeduplicationPage() {
       });
 
       const dups = {};
+      const passageNiveau = {};
       for (const [root, arr] of Object.entries(byRoot)) {
         if (arr.length <= 1) continue;
         // Calculer la raison (nom, CIN, code)
@@ -94,16 +95,31 @@ export default function DeduplicationPage() {
         const codes = arr.map(s => String(s.codeApprenant||s.code||'').trim().toUpperCase()).filter(Boolean);
         if (codes.length > 1 && new Set(codes).size < codes.length) reasons.push('code');
         if (!reasons.length) reasons.push('identifiant commun');
-        dups[root] = {
-          arr: arr.sort((a, b) => completenessScore(b) - completenessScore(a)), // meilleur en premier
+
+        // Détecter passage de niveau : codes différents ET filières différentes pour toutes les entrées
+        const filieres = arr.map(s => String(s.filiere || s.niveau || '').trim()).filter(Boolean);
+        const uniqueCodes = [...new Set(codes)];
+        const uniqueFilieres = [...new Set(filieres)];
+        const isPassageNiveau = (
+          uniqueCodes.length === arr.length &&   // tous ont un code différent
+          codes.length === arr.length &&          // tous ont un code non vide
+          uniqueFilieres.length > 1              // filières différentes
+        );
+
+        const entry = {
+          arr: arr.sort((a, b) => completenessScore(b) - completenessScore(a)),
           reasons,
         };
+        if (isPassageNiveau) passageNiveau[root] = entry;
+        else dups[root] = entry;
       }
 
-      setGroups(dups);
+      setGroups({ dups, passageNiveau });
       const total = Object.values(dups).reduce((s, g) => s + g.arr.length, 0);
       const groupCount2 = Object.keys(dups).length;
-      if (total === 0) setMsg('✓ Aucun doublon détecté dans la liste des apprenants.');
+      const passCount = Object.keys(passageNiveau).length;
+      if (total === 0 && passCount === 0) setMsg('✓ Aucun doublon détecté dans la liste des apprenants.');
+      else if (total === 0 && passCount > 0) setMsg(`✓ Aucun doublon — ${passCount} passage(s) de niveau détecté(s) (voir ci-dessous).`);
       else setMsg(''); // l'UI affichera le résumé
     } catch (err) {
       setMsg('Erreur : ' + err.message);
@@ -174,8 +190,9 @@ export default function DeduplicationPage() {
     setDeleting(false);
   };
 
-  // groups = { key: { arr: [...], reasons: [...] } }
-  const allGroups   = groups ? Object.values(groups) : [];
+  // groups = { dups: { key: { arr, reasons } }, passageNiveau: { key: { arr, reasons } } }
+  const allGroups   = groups ? Object.values(groups.dups)         : [];
+  const passGroups  = groups ? Object.values(groups.passageNiveau) : [];
   const totalDups   = allGroups.reduce((s, g) => s + g.arr.length, 0);
   const groupCount  = allGroups.length;
 
@@ -261,6 +278,51 @@ export default function DeduplicationPage() {
         </div>
       )}
 
+      {/* Section passages de niveau — toujours affichée si détectés */}
+      {groups && !loading && passGroups.length > 0 && (
+        <div className="space-y-3">
+          <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4">
+            <p className="text-sm font-bold text-blue-800 mb-1">🎓 {passGroups.length} passage(s) de niveau détecté(s) — ne pas supprimer</p>
+            <p className="text-xs text-blue-700">
+              Ces apprenants ont changé de programme (ex. Licence → Mastère). Chaque entrée correspond à une année de formation différente avec un code distinct. L'entrée archivée conserve l'historique.
+            </p>
+          </div>
+          <div className="space-y-3">
+            {passGroups.map(({ arr, reasons }, i) => (
+              <div key={i} className="bg-white border border-blue-100 rounded-2xl overflow-hidden shadow-sm">
+                <div className="px-4 py-3 bg-blue-50 border-b border-blue-100 flex items-center gap-3 flex-wrap">
+                  <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
+                  <p className="font-bold text-slate-800 text-sm capitalize">{arr[0]?.prenom} {arr[0]?.nom}</p>
+                  <span className="text-xs text-blue-600 font-semibold">{arr.length} niveaux</span>
+                  <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700">Passage de niveau — OK</span>
+                </div>
+                <div className="divide-y divide-slate-50">
+                  {arr.map(s => (
+                    <div key={s._id} className="flex items-center gap-3 px-4 py-3">
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-slate-700">{s.prenom} {s.nom}</p>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          Code : {s.code || s.codeApprenant || '—'} ·
+                          Filière : {s.filiere || s.niveau || '—'} ·
+                          Groupe : {s.groupe || '—'} ·
+                          CIN : {s.cin || '—'}
+                        </p>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0
+                        ${s.statut === 'actif' ? 'bg-emerald-100 text-emerald-700' :
+                          s.statut === 'archive' ? 'bg-slate-100 text-slate-500' :
+                          'bg-amber-100 text-amber-700'}`}>
+                        {s.statut || 'actif'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {groups && !loading && groupCount > 0 && (
         <>
           {/* Résumé + actions de masse */}
@@ -307,7 +369,7 @@ export default function DeduplicationPage() {
           </div>
 
           <div className="space-y-4">
-            {Object.entries(groups).map(([key, { arr, reasons }]) => {
+            {Object.entries(groups.dups).map(([key, { arr, reasons }]) => {
               const allGroupChecked = arr.every(s => toDelete.has(s._id));
               const someGroupChecked = arr.some(s => toDelete.has(s._id));
               const reasonLabel = { nom: 'même nom', CIN: 'même CIN', code: 'même code', 'identifiant commun': 'id commun' };
